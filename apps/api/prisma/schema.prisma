@@ -1,0 +1,162 @@
+// Esquema de CodeArena.
+//
+// Decision de diseno: los eventos de telemetria y los envios se guardan EN BRUTO.
+// Las metricas derivadas (TTFA, numero de envios, tiempo activo de edicion, etc.)
+// se calculan en la etapa de exportacion/analisis, de modo que un error en una
+// formula no destruya el dato original y se pueda recalcular sin repetir sesiones.
+//
+// Se usa SQLite para que el estudio pueda ejecutarse sin infraestructura externa.
+// Para migrar a PostgreSQL basta cambiar el provider y DATABASE_URL: no se usan
+// tipos especificos de SQLite. SQLite no soporta enums ni Json en Prisma, por eso
+// esos campos son String y los valores validos viven en src/common/enums.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Participant {
+  id        String   @id @default(cuid())
+  code      String   @unique // Seudonimo: P01..P12, PILOT01..PILOT02
+  sequence  String // SEC_A | SEC_B  (contrabalanceo de orden)
+  isPilot   Boolean  @default(false)
+  notes     String? // Observaciones del moderador
+  createdAt DateTime @default(now())
+
+  sessions Session[]
+}
+
+model Session {
+  id            String    @id @default(cuid())
+  participantId String
+  token         String    @unique
+  startedAt     DateTime  @default(now())
+  endedAt       DateTime?
+  /// Momento en que el participante confirmo el fin de la pausa entre bloques.
+  pauseAckAt    DateTime?
+  // Copia del ultimo paso del protocolo calculado por el servidor. El avance
+  // real SIEMPRE se deriva de los datos (bloques, intentos y cuestionarios);
+  // este campo existe solo para que el panel del moderador pueda mostrar en que
+  // va cada sesion sin recalcular la maquina de estados.
+  stage         String    @default("CONSENT")
+
+  participant    Participant             @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  blocks         Block[]
+  events         TelemetryEvent[]
+  questionnaires QuestionnaireResponse[]
+  consent        Consent?
+
+  @@index([participantId])
+}
+
+model Block {
+  id           String    @id @default(cuid())
+  sessionId    String
+  index        Int // 0 = calentamiento, 1 = primer bloque, 2 = segundo bloque
+  feedbackMode String // BIN | PROG
+  exerciseSet  String // WARMUP | SET_1 | SET_2
+  startedAt    DateTime?
+  endedAt      DateTime?
+
+  session  Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  attempts Attempt[]
+
+  @@unique([sessionId, index])
+}
+
+/// Una instancia de ejercicio dentro de un bloque: la celda del diseno 2x2.
+model Attempt {
+  id           String    @id @default(cuid())
+  blockId      String
+  exerciseSlug String
+  level        String // WARMUP | N1 | N2
+  orderIndex   Int
+  timeLimitSec Int
+  openedAt     DateTime?
+  endedAt      DateTime?
+  outcome      String? // SOLVED | TIMEOUT | SKIPPED
+  maxHintLevel Int       @default(0)
+  // Item de control: "habias visto antes un problema equivalente a este?"
+  seenBefore   String? // YES | NO | UNSURE
+  // Escala de esfuerzo mental de Paas (1-5), aplicada al cerrar el ejercicio.
+  paasScore    Int?
+  lastCode     String? // Ultimo codigo en el editor, para reconstruir sesiones interrumpidas
+
+  block       Block        @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@unique([blockId, orderIndex])
+  @@index([blockId])
+}
+
+model Submission {
+  id          String   @id @default(cuid())
+  attemptId   String
+  attemptNo   Int // 1-based
+  code        String
+  verdict     String // ACCEPTED | WRONG_ANSWER | RUNTIME_ERROR | TIME_LIMIT_EXCEEDED | INTERNAL_ERROR
+  testsPassed Int
+  testsTotal  Int
+  runtimeMs   Int // Tiempo del caso de prueba mas lento
+  // Tiempo de pared total que el juez tardo en responder. Se RESTA del tiempo de
+  // resolucion en el analisis para que la latencia de infraestructura no
+  // contamine VD1 (tiempo hasta la primera solucion correcta).
+  judgeMs     Int
+  errorClass  String? // COMPILE_ERROR | RUNTIME_ERROR | TIME_LIMIT_EXCEEDED | WRONG_OUTPUT
+  hintLevel   Int      @default(0) // Nivel de pista concedido tras este envio (solo PROG)
+  createdAt   DateTime @default(now())
+
+  attempt Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId])
+}
+
+model TelemetryEvent {
+  id        String    @id @default(cuid())
+  sessionId String
+  attemptId String?
+  type      String
+  payload   String    @default("{}") // JSON serializado
+  clientTs  DateTime? // Reloj del navegador: solo referencial
+  // Reloj del servidor: es el unico que se usa en el analisis, para evitar
+  // sesgos por relojes de cliente desajustados.
+  serverTs  DateTime  @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, type])
+  @@index([attemptId])
+}
+
+/// Firma del consentimiento oficial, el mismo archivo para todas las personas.
+/// El nombre vive solo aqui: no se copia a attempts.csv.
+model Consent {
+  id              String   @id @default(cuid())
+  sessionId       String   @unique
+  fileName        String
+  fileSha256      String
+  /// Nombre del .docx oficial. No hay una copia por persona.
+  documentPath    String
+  signaturePath   String
+  participantName String
+  signedAt        DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model QuestionnaireResponse {
+  id        String   @id @default(cuid())
+  sessionId String
+  kind      String // BACKGROUND | PAAS | NASA_TLX | SUS | INTERVIEW
+  scopeRef  String? // attemptId (PAAS) o blockId (NASA_TLX)
+  answers   String // JSON serializado
+  createdAt DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, kind])
+}

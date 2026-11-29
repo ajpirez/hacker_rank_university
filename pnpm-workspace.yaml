@@ -1,0 +1,19 @@
+packages:
+  - "apps/*"
+
+allowBuilds:
+  '@nestjs/core': set this to true or false
+  '@prisma/client': set this to true or false
+  '@prisma/engines': set this to true or false
+  esbuild: set this to true or false
+  prisma: set this to true or false
+
+# pnpm bloquea por defecto los scripts de instalacion. Estos paquetes los
+# necesitan: Prisma para generar su cliente y descargar el motor de consultas,
+# esbuild y @nestjs/core para sus binarios.
+onlyBuiltDependencies:
+  - "@nestjs/core"
+  - "@prisma/client"
+  - "@prisma/engines"
+  - esbuild
+  - prisma
