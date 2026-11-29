@@ -1,0 +1,26 @@
+{
+  "name": "codearena",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plataforma instrumentada de ejercicios de programacion por niveles para experimentacion con usuarios",
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"bun run --cwd apps/api dev\" \"bun run --cwd apps/web dev\"",
+    "dev:api": "bun run --cwd apps/api dev",
+    "dev:web": "bun run --cwd apps/web dev",
+    "build": "bun run --cwd apps/api build && bun run --cwd apps/web build",
+    "db:push": "bun run --cwd apps/api db:push",
+    "db:seed": "bun run --cwd apps/api db:seed",
+    "db:studio": "bun run --cwd apps/api db:studio",
+    "db:reset": "bun run --cwd apps/api db:reset",
+    "setup": "bun install && bun run db:push && bun run db:seed",
+    "verify:catalog": "bun run --cwd apps/api verify:catalog",
+    "export": "bun run --cwd apps/api export"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "packageManager": "pnpm@11.1.1",
+  "workspaces": [
+    "apps/*"
+  ]
+}

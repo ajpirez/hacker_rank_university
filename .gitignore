@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+out/
+*.log
+.env
+.env.local
+*.db
+*.db-journal
+apps/api/prisma/*.db
+apps/api/prisma/migrations/dev.db*
+exports/
+apps/api/data/
+apps/api/data/consents
+.tmp/
+.DS_Store
+Thumbs.db
